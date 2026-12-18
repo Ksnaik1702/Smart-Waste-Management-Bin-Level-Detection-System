@@ -1,0 +1,554 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>EcoPulse IoT — Smart Waste Management &amp; Bin Level Detection</title>
+  <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" crossorigin="" />
+  <style>
+    :root {
+      --bg: #070b14;
+      --surface: #0f172a;
+      --surface-2: #162033;
+      --border: #1e293b;
+      --text: #f8fafc;
+      --muted: #94a3b8;
+      --green: #10b981;
+      --yellow: #f59e0b;
+      --red: #ef4444;
+      --blue: #38bdf8;
+      --accent: #6366f1;
+    }
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    body {
+      font-family: "Inter", -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+      background: radial-gradient(circle at top right, #0f1b33 0%, var(--bg) 55%);
+      color: var(--text);
+      padding: 20px 24px 36px;
+      line-height: 1.5;
+    }
+    .container { max-width: 1400px; margin: 0 auto; }
+
+    /* Header */
+    header {
+      display: flex;
+      flex-wrap: wrap;
+      justify-content: space-between;
+      align-items: center;
+      gap: 16px;
+      margin-bottom: 22px;
+      padding: 16px 20px;
+      background: rgba(15, 23, 42, 0.85);
+      backdrop-filter: blur(10px);
+      border: 1px solid var(--border);
+      border-radius: 14px;
+    }
+    .brand { display: flex; align-items: center; gap: 12px; }
+    .brand-icon {
+      width: 42px; height: 42px; border-radius: 10px;
+      background: linear-gradient(135deg, var(--green), var(--blue));
+      display: grid; place-items: center; font-size: 1.25rem; font-weight: 800; color: #07101f;
+    }
+    header h1 { font-size: 1.28rem; font-weight: 700; letter-spacing: -0.01em; }
+    header p { color: var(--muted); font-size: 0.82rem; }
+    .header-right { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+    .badge {
+      display: inline-flex; align-items: center; gap: 6px;
+      padding: 6px 12px; border-radius: 999px; font-size: 0.78rem; font-weight: 600;
+      background: rgba(16,185,129,0.14); color: var(--green); border: 1px solid rgba(16,185,129,0.3);
+    }
+    .badge-dot {
+      width: 8px; height: 8px; border-radius: 50%; background: var(--green);
+      animation: pulse 1.8s infinite;
+    }
+    @keyframes pulse {
+      0%, 100% { opacity: 1; transform: scale(1); }
+      50% { opacity: 0.45; transform: scale(1.25); }
+    }
+
+    /* KPIs */
+    .kpis {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(210px, 1fr));
+      gap: 14px;
+      margin-bottom: 20px;
+    }
+    .kpi {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      padding: 16px 18px;
+      position: relative;
+      overflow: hidden;
+    }
+    .kpi::after {
+      content: ""; position: absolute; top: 0; left: 0; width: 4px; height: 100%;
+      background: var(--blue);
+    }
+    .kpi.kpi-red::after { background: var(--red); }
+    .kpi.kpi-yellow::after { background: var(--yellow); }
+    .kpi.kpi-green::after { background: var(--green); }
+    .kpi .label { color: var(--muted); font-size: 0.78rem; text-transform: uppercase; letter-spacing: 0.04em; }
+    .kpi .val { font-size: 1.85rem; font-weight: 700; margin-top: 4px; }
+    .kpi .sub { color: var(--muted); font-size: 0.75rem; margin-top: 2px; }
+
+    /* Main Grid */
+    .grid-main {
+      display: grid;
+      grid-template-columns: 1.45fr 1fr;
+      gap: 18px;
+      margin-bottom: 20px;
+    }
+    @media (max-width: 1024px) { .grid-main { grid-template-columns: 1fr; } }
+
+    .panel {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 14px;
+      padding: 18px;
+    }
+    .panel-header {
+      display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center;
+      gap: 10px; margin-bottom: 14px;
+    }
+    .panel-title { font-size: 1rem; font-weight: 600; }
+    .panel-actions { display: flex; gap: 8px; flex-wrap: wrap; }
+
+    .btn-link {
+      background: rgba(56,189,248,0.12);
+      border: 1px solid rgba(56,189,248,0.35);
+      color: var(--blue);
+      text-decoration: none;
+      padding: 6px 11px;
+      border-radius: 8px;
+      font-size: 0.78rem;
+      font-weight: 600;
+      transition: background 0.2s;
+    }
+    .btn-link:hover { background: rgba(56,189,248,0.22); }
+    .btn-link.secondary {
+      background: rgba(99,102,241,0.12);
+      border-color: rgba(99,102,241,0.35);
+      color: #a5b4fc;
+    }
+
+    /* Realistic Map */
+    #leafletMap {
+      width: 100%;
+      height: 360px;
+      border-radius: 10px;
+      border: 1px solid var(--border);
+      background: #090e1a;
+      z-index: 1;
+    }
+    #leafletMap.dark-tiles .leaflet-tile-pane {
+      filter: invert(100%) hue-rotate(180deg) brightness(92%) contrast(92%) saturate(85%);
+    }
+    .map-footer {
+      display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center;
+      gap: 10px; margin-top: 10px; font-size: 0.8rem; color: var(--muted);
+    }
+    .legend { display: flex; gap: 12px; align-items: center; flex-wrap: wrap; }
+    .legend-item { display: inline-flex; align-items: center; gap: 5px; font-size: 0.76rem; }
+    .dot { width: 10px; height: 10px; border-radius: 50%; display: inline-block; }
+
+    /* Custom Leaflet Markers */
+    .bin-marker {
+      width: 28px; height: 28px; border-radius: 50%;
+      border: 2.5px solid #ffffff;
+      box-shadow: 0 2px 10px rgba(0,0,0,0.55);
+      display: flex; align-items: center; justify-content: center;
+      font-size: 10px; font-weight: 800; color: #fff;
+    }
+    .bin-marker.RED {
+      background: var(--red);
+      animation: ringPulse 1.5s infinite;
+    }
+    .bin-marker.YELLOW { background: var(--yellow); color: #111827; }
+    .bin-marker.GREEN { background: var(--green); color: #052e16; }
+    .depot-marker {
+      width: 30px; height: 30px; border-radius: 8px;
+      background: var(--blue); border: 2px solid #fff; color: #07101f;
+      display: flex; align-items: center; justify-content: center;
+      font-weight: 800; font-size: 12px; box-shadow: 0 2px 10px rgba(0,0,0,0.5);
+    }
+    @keyframes ringPulse {
+      0% { box-shadow: 0 0 0 0 rgba(239,68,68,0.75); }
+      70% { box-shadow: 0 0 0 12px rgba(239,68,68,0); }
+      100% { box-shadow: 0 0 0 0 rgba(239,68,68,0); }
+    }
+
+    /* Alerts & Chart */
+    .alert-list {
+      display: flex; flex-direction: column; gap: 8px;
+      max-height: 175px; overflow-y: auto; margin-bottom: 16px;
+    }
+    .alert-item {
+      display: flex; justify-content: space-between; align-items: center; gap: 10px;
+      padding: 10px 12px; border-radius: 9px;
+      background: var(--surface-2); border: 1px solid var(--border); font-size: 0.8rem;
+    }
+    .alert-item.ack { opacity: 0.5; }
+    .ack-btn {
+      padding: 5px 10px; border-radius: 6px; border: 1px solid #334155;
+      background: #1e293b; color: var(--text); cursor: pointer; font-size: 0.74rem; white-space: nowrap;
+    }
+    .ack-btn:hover { background: #334155; }
+    svg.chart {
+      width: 100%; height: 175px; background: #090e1a;
+      border-radius: 10px; border: 1px solid var(--border);
+    }
+
+    /* Bin Cards */
+    .bins-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(255px, 1fr));
+      gap: 14px;
+    }
+    .bin-card {
+      background: var(--surface-2);
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      padding: 15px;
+      cursor: pointer;
+      transition: transform 0.15s ease, border-color 0.2s ease;
+    }
+    .bin-card:hover { transform: translateY(-2px); border-color: #334155; }
+    .bin-card.selected { border-color: var(--blue); box-shadow: 0 0 0 1px rgba(56,189,248,0.3); }
+    .bin-top { display: flex; justify-content: space-between; align-items: flex-start; gap: 10px; }
+    .bin-name { font-weight: 600; font-size: 0.95rem; }
+    .bin-zone { color: var(--muted); font-size: 0.76rem; }
+    .pill { padding: 3px 9px; border-radius: 999px; font-size: 0.72rem; font-weight: 700; }
+    .pill.GREEN { background: rgba(16,185,129,0.16); color: var(--green); }
+    .pill.YELLOW { background: rgba(245,158,11,0.16); color: var(--yellow); }
+    .pill.RED { background: rgba(239,68,68,0.18); color: var(--red); }
+
+    .gauge-row { display: flex; align-items: center; gap: 14px; margin: 12px 0; }
+    .metrics {
+      flex: 1; display: grid; grid-template-columns: 1fr 1fr; gap: 6px;
+      font-size: 0.76rem; color: var(--muted);
+    }
+    .metrics span strong { color: var(--text); }
+    .btn {
+      margin-top: 8px; width: 100%; padding: 7px 10px; border-radius: 8px;
+      border: 1px solid #334155; background: #1e293b; color: var(--text);
+      font-size: 0.78rem; font-weight: 500; cursor: pointer;
+    }
+    .btn:hover { background: #334155; }
+  </style>
+</head>
+<body>
+  <div class="container">
+    <header>
+      <div class="brand">
+        <div class="brand-icon">♻</div>
+        <div>
+          <h1>EcoPulse IoT — Smart Waste Management &amp; Bin Level Detection</h1>
+          <p>ESP32 Ultrasonic Telemetry • Automated &gt;80% Alerts • City/Campus Route Optimization</p>
+        </div>
+      </div>
+      <div class="header-right">
+        <button id="simToggleBtn" class="btn-link secondary" style="cursor:pointer" onclick="toggleSim()">Auto-Sim: ON</button>
+        <span class="badge" id="connStatus"><span class="badge-dot"></span> Live Telemetry (2s)</span>
+      </div>
+    </header>
+
+    <section class="kpis">
+      <div class="kpi kpi-green"><div class="label">Total Monitored Bins</div><div class="val" id="kpiTotal">0</div><div class="sub">Active ESP32 IoT Nodes</div></div>
+      <div class="kpi kpi-red"><div class="label">Critical (&gt; 80% Full)</div><div class="val" style="color:var(--red)" id="kpiRed">0</div><div class="sub">Immediate Pickup Required</div></div>
+      <div class="kpi kpi-yellow"><div class="label">Warning (50–80%)</div><div class="val" style="color:var(--yellow)" id="kpiYellow">0</div><div class="sub">Scheduled Next Pass</div></div>
+      <div class="kpi"><div class="label">Open Alerts</div><div class="val" style="color:var(--blue)" id="kpiAlerts">0</div><div class="sub">Unacknowledged Notifications</div></div>
+    </section>
+
+    <section class="grid-main">
+      <div class="panel">
+        <div class="panel-header">
+          <div class="panel-title">Live City / Campus Operations Map &amp; Collection Route</div>
+          <div class="panel-actions">
+            <a id="geojsonLink" class="btn-link secondary" href="/api/route.geojson" download="collection_route.geojson">Export GIS (.geojson)</a>
+            <a id="gmapsLink" class="btn-link" href="#" target="_blank" rel="noopener">Open in Google Maps ↗</a>
+          </div>
+        </div>
+        <div id="leafletMap"></div>
+        <div class="map-footer">
+          <div id="routeSummary">Calculating optimal route...</div>
+          <div class="legend">
+            <span class="legend-item"><span class="dot" style="background:var(--green)"></span> &lt;50% OK</span>
+            <span class="legend-item"><span class="dot" style="background:var(--yellow)"></span> 50–80% Warn</span>
+            <span class="legend-item"><span class="dot" style="background:var(--red)"></span> &gt;80% Full</span>
+            <span class="legend-item"><span class="dot" style="background:var(--blue); border-radius:2px"></span> Depot</span>
+          </div>
+        </div>
+      </div>
+
+      <div class="panel">
+        <div class="panel-header">
+          <div class="panel-title">Automated Alerts (&gt; 80% Rule) &amp; Manual Ack</div>
+        </div>
+        <div class="alert-list" id="alertList"></div>
+        <div class="panel-header" style="margin-top:6px; margin-bottom:8px;">
+          <div class="panel-title" id="chartTitle">Fill Level Trend (%)</div>
+        </div>
+        <svg id="trendChart" class="chart" viewBox="0 0 420 175"></svg>
+      </div>
+    </section>
+
+    <section class="panel">
+      <div class="panel-header">
+        <div class="panel-title">Bin Nodes Live Telemetry (Click any bin to inspect trend &amp; focus map)</div>
+      </div>
+      <div class="bins-grid" id="binsGrid"></div>
+    </section>
+  </div>
+
+  <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js" crossorigin=""></script>
+  <script>
+    let selectedBinId = "node1";
+    const colors = { GREEN: "#10b981", YELLOW: "#f59e0b", RED: "#ef4444" };
+
+    // Initialize Leaflet Map if library loaded
+    let map = null;
+    let markersLayer = null;
+    let routeLayer = null;
+    let mapCentered = false;
+
+    if (typeof L !== "undefined") {
+      const mapEl = document.getElementById("leafletMap");
+      mapEl.classList.add("dark-tiles");
+      map = L.map("leafletMap", { zoomControl: true }).setView([28.6135, 77.2092], 16);
+
+      const darkStreetLayer = L.tileLayer("https://tile.openstreetmap.org/{z}/{x}/{y}.png", {
+        attribution: "&copy; OpenStreetMap contributors",
+        maxZoom: 19
+      });
+      const lightStreetLayer = L.tileLayer("https://tile.openstreetmap.org/{z}/{x}/{y}.png", {
+        attribution: "&copy; OpenStreetMap contributors",
+        maxZoom: 19
+      });
+      const satelliteLayer = L.tileLayer("https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}", {
+        attribution: "Tiles &copy; Esri",
+        maxZoom: 19
+      });
+
+      darkStreetLayer.addTo(map);
+      L.control.layers({
+        "Dark City": darkStreetLayer,
+        "Street Map": lightStreetLayer,
+        "Satellite": satelliteLayer
+      }).addTo(map);
+
+      map.on("baselayerchange", (e) => {
+        if (e.name === "Dark City") mapEl.classList.add("dark-tiles");
+        else mapEl.classList.remove("dark-tiles");
+      });
+
+      markersLayer = L.layerGroup().addTo(map);
+      routeLayer = L.layerGroup().addTo(map);
+    } else {
+      document.getElementById("leafletMap").innerHTML =
+        `<div style="display:grid;place-items:center;height:100%;color:#94a3b8;font-size:0.85rem;">Map tiles require internet access (Leaflet CDN). Telemetry &amp; routes remain active.</div>`;
+    }
+
+    async function fetchState() {
+      try {
+        const res = await fetch("/api/state");
+        const data = await res.json();
+        render(data);
+      } catch (e) {
+        document.getElementById("connStatus").textContent = "○ Reconnecting...";
+      }
+    }
+
+    async function toggleSim() {
+      await fetch("/api/sim/toggle", { method: "POST" });
+      fetchState();
+    }
+
+    async function ackAlert(id) {
+      await fetch(`/api/alerts/${id}/ack`, { method: "POST" });
+      fetchState();
+    }
+
+    async function emptyBin(binId, ev) {
+      if (ev) ev.stopPropagation();
+      await fetch(`/api/bins/${binId}/empty`, { method: "POST" });
+      fetchState();
+    }
+
+    function selectBin(binId, lat, lon) {
+      selectedBinId = binId;
+      if (map && lat && lon) map.panTo([lat, lon]);
+      fetchState();
+    }
+
+    function radialGauge(level, color) {
+      const r = 26;
+      const c = 2 * Math.PI * r;
+      const offset = c - (level / 100) * c;
+      return `
+        <svg width="68" height="68" viewBox="0 0 68 68">
+          <circle cx="34" cy="34" r="${r}" fill="none" stroke="#1e293b" stroke-width="7" />
+          <circle cx="34" cy="34" r="${r}" fill="none" stroke="${color}" stroke-width="7"
+            stroke-dasharray="${c.toFixed(1)}" stroke-dashoffset="${offset.toFixed(1)}"
+            stroke-linecap="round" transform="rotate(-90 34 34)" />
+          <text x="34" y="38" text-anchor="middle" fill="#f8fafc" font-size="12" font-weight="700">${Math.round(level)}%</text>
+        </svg>
+      `;
+    }
+
+    function render(data) {
+      const bins = data.bins || [];
+      const alerts = data.alerts || [];
+      const simBtn = document.getElementById("simToggleBtn");
+      if (simBtn && data.sim_enabled !== undefined) {
+        simBtn.textContent = data.sim_enabled ? "Auto-Sim: ON" : "Auto-Sim: OFF";
+      }
+      document.getElementById("kpiTotal").textContent = bins.length;
+      document.getElementById("kpiRed").textContent = bins.filter(b => b.status === "RED").length;
+      document.getElementById("kpiYellow").textContent = bins.filter(b => b.status === "YELLOW").length;
+      document.getElementById("kpiAlerts").textContent = alerts.filter(a => !a.acknowledged).length;
+
+      document.getElementById("binsGrid").innerHTML = bins.map(b => {
+        const c = colors[b.status];
+        const ttf = b.time_to_full_hours !== null ? `${b.time_to_full_hours}h` : "Stable";
+        return `
+          <div class="bin-card ${b.bin_id === selectedBinId ? "selected" : ""}" onclick="selectBin('${b.bin_id}', ${b.lat}, ${b.lon})">
+            <div class="bin-top">
+              <div>
+                <div class="bin-name">${b.name}</div>
+                <div class="bin-zone">${b.zone} • ${b.bin_id}</div>
+              </div>
+              <span class="pill ${b.status}">${b.status}</span>
+            </div>
+            <div class="gauge-row">
+              ${radialGauge(b.level, c)}
+              <div class="metrics">
+                <span>Dist: <strong>${b.distance_cm} cm</strong></span>
+                <span>Temp: <strong>${b.temp}°C</strong></span>
+                <span>Hum: <strong>${b.hum}%</strong></span>
+                <span>Gas: <strong>${b.gas_ppm} ppm</strong></span>
+                <span>ETA Full: <strong>${ttf}</strong></span>
+              </div>
+            </div>
+            <button class="btn" onclick="emptyBin('${b.bin_id}', event)">Mark Emptied (Reset to 5%)</button>
+          </div>
+        `;
+      }).join("");
+
+      const alertList = document.getElementById("alertList");
+      alertList.innerHTML = alerts.length === 0
+        ? `<div style="color:var(--muted); font-size:0.82rem;">All bins operating normally.</div>`
+        : alerts.map(a => `
+            <div class="alert-item ${a.acknowledged ? "ack" : ""}">
+              <div>${a.message}</div>
+              <button class="ack-btn" onclick="ackAlert(${a.id})">${a.acknowledged ? "Acked ✓" : "Acknowledge"}</button>
+            </div>
+          `).join("");
+
+      renderLeafletMap(data.depot, bins, data.route);
+      const sel = bins.find(b => b.bin_id === selectedBinId) || bins[0];
+      if (sel) renderChart(sel);
+    }
+
+    function renderLeafletMap(depot, bins, route) {
+      const link = document.getElementById("gmapsLink");
+      const summary = document.getElementById("routeSummary");
+      const stops = route?.stops || [];
+      if (route?.googleMapsUrl) {
+        link.href = route.googleMapsUrl;
+        link.style.display = "inline-block";
+        summary.textContent = "Optimized Route: " + stops.map(s => s.bin_id || "Depot").join(" → ");
+      } else {
+        link.style.display = "none";
+        summary.textContent = "All bins below 50%. No collection dispatch needed.";
+      }
+
+      if (!map) return;
+      markersLayer.clearLayers();
+      routeLayer.clearLayers();
+
+      // Route polyline
+      if (stops.length > 1) {
+        L.polyline(stops.map(s => [s.lat, s.lon]), {
+          color: "#38bdf8",
+          weight: 3.5,
+          dashArray: "8, 6",
+          opacity: 0.9
+        }).addTo(routeLayer);
+      }
+
+      // Depot marker
+      const depotIcon = L.divIcon({
+        className: "",
+        html: `<div class="depot-marker">D</div>`,
+        iconSize: [30, 30],
+        iconAnchor: [15, 15]
+      });
+      L.marker([depot.lat, depot.lon], { icon: depotIcon })
+        .bindPopup(`<strong>${depot.name}</strong><br/>Collection Dispatch Origin`)
+        .addTo(markersLayer);
+
+      // Bin markers
+      const bounds = [[depot.lat, depot.lon]];
+      for (const b of bins) {
+        bounds.push([b.lat, b.lon]);
+        const icon = L.divIcon({
+          className: "",
+          html: `<div class="bin-marker ${b.status}">${Math.round(b.level)}</div>`,
+          iconSize: [28, 28],
+          iconAnchor: [14, 14]
+        });
+        L.marker([b.lat, b.lon], { icon })
+          .bindPopup(`
+            <div style="min-width:170px">
+              <strong>${b.name}</strong><br/>
+              Zone: ${b.zone}<br/>
+              Fill Level: <strong>${b.level.toFixed(1)}%</strong> (${b.distance_cm} cm)<br/>
+              Temp: ${b.temp}°C | Hum: ${b.hum}%<br/>
+              Gas: ${b.gas_ppm} ppm
+            </div>
+          `)
+          .on("click", () => { selectedBinId = b.bin_id; })
+          .addTo(markersLayer);
+      }
+
+      if (!mapCentered && bounds.length > 1) {
+        map.fitBounds(bounds, { padding: [32, 32] });
+        mapCentered = true;
+      }
+    }
+
+    function renderChart(bin) {
+      document.getElementById("chartTitle").textContent = `Fill Level Trend — ${bin.name}`;
+      const svg = document.getElementById("trendChart");
+      const hist = bin.history || [];
+      if (hist.length < 2) {
+        svg.innerHTML = `<text x="20" y="90" fill="#94a3b8" font-size="12">Waiting for telemetry samples...</text>`;
+        return;
+      }
+      const pts = hist.map((h, i) => {
+        const x = 36 + (i / (hist.length - 1)) * 365;
+        const y = 152 - (h.level / 100) * 130;
+        return `${x},${y}`;
+      }).join(" ");
+
+      const y80 = 152 - 0.8 * 130;
+      const y50 = 152 - 0.5 * 130;
+      svg.innerHTML = `
+        <line x1="36" y1="22" x2="401" y2="22" stroke="#1e293b" stroke-width="1"/>
+        <text x="8" y="26" fill="#64748b" font-size="10">100%</text>
+        <line x1="36" y1="${y80}" x2="401" y2="${y80}" stroke="#ef4444" stroke-dasharray="4 4" stroke-width="1"/>
+        <text x="8" y="${y80 + 3}" fill="#ef4444" font-size="10">80%</text>
+        <line x1="36" y1="${y50}" x2="401" y2="${y50}" stroke="#334155" stroke-dasharray="3 3" stroke-width="1"/>
+        <text x="8" y="${y50 + 3}" fill="#64748b" font-size="10">50%</text>
+        <line x1="36" y1="152" x2="401" y2="152" stroke="#1e293b" stroke-width="1"/>
+        <text x="14" y="155" fill="#64748b" font-size="10">0%</text>
+        <polyline points="${pts}" fill="none" stroke="#38bdf8" stroke-width="2.5" stroke-linejoin="round"/>
+      `;
+    }
+
+    fetchState();
+    setInterval(fetchState, 2000);
+  </script>
+</body>
+</html>
